@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CustomFieldDefinition } from '../types/customFields.types';
 import {
+    DEFAULT_LIST_COLUMNS,
     DEFAULT_TABLE_COLUMNS,
     customColumnKey,
+    listColumnsFromPreference,
+    normalizeListColumns,
     normalizeTableColumns,
     tableColumnsFromPreference,
     tableColumnWidthRem,
@@ -61,6 +64,31 @@ describe('table columns', () => {
         expect(
             normalizeTableColumns(['artist', customColumnKey('deleted'), customColumnKey(binder._id)], customFields)
         ).toEqual(['artist', customColumnKey(binder._id)]);
+    });
+
+    it('gives the list its own defaults when nothing is stored', () => {
+        expect(listColumnsFromPreference(undefined, [])).toEqual([...DEFAULT_LIST_COLUMNS]);
+        expect(listColumnsFromPreference([], [])).toEqual([...DEFAULT_LIST_COLUMNS]);
+    });
+
+    it('keeps the artist out of the list columns, which already show it as a band', () => {
+        expect(normalizeListColumns(['artist', 'album', 'price'], [])).toEqual(['album', 'price']);
+        // A selection that only held the hidden column falls back to the defaults.
+        expect(listColumnsFromPreference(['artist'], [])).toEqual([...DEFAULT_LIST_COLUMNS]);
+    });
+
+    it('normalises list columns while keeping custom fields', () => {
+        expect(
+            normalizeListColumns(
+                ['price', 'album', customColumnKey(location._id), 'album', 'nope', customColumnKey(binder._id)],
+                customFields
+            )
+        ).toEqual([
+            'album',
+            'price',
+            customColumnKey(binder._id),
+            customColumnKey(location._id),
+        ]);
     });
 
     it('gives base columns their own width and custom columns their configured one', () => {

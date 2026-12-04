@@ -2,19 +2,14 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CollectionItem, SortColumn, SortOrder } from '../../../types/collection.types';
 import type { CustomFieldDefinition } from '../../../types/customFields.types';
-import { getItemValue } from '../../../utils/itemValue';
-import { stripDiscogsSuffix } from '../../../utils/formatters';
-import { normalizeCustomFieldValues } from '../../../utils/customFields';
 import {
     BASE_TABLE_COLUMNS,
     customFieldIdFromColumn,
-    isCustomTableColumn,
     tableColumnWidthRem,
     type TableColumnKey,
 } from '../../../constants/tableColumns';
-import FormatVerificationBadge from '../../Common/FormatVerificationBadge';
-import FormatColorBadge from '../../Common/FormatColorBadge';
 import { useCurrency } from '../../../hooks/useCurrency';
+import { renderCollectionCell } from './CollectionCell';
 
 interface CollectionTableViewProps {
     items: CollectionItem[];
@@ -52,8 +47,6 @@ const SortIcon: React.FC<{ state: SortOrder | 'none' }> = ({ state }) => (
     </svg>
 );
 
-const EmptyCell: React.FC = () => <span className="text-base-content/30">—</span>;
-
 const CollectionTableView: React.FC<CollectionTableViewProps> = ({
     items,
     onItemClick,
@@ -66,7 +59,6 @@ const CollectionTableView: React.FC<CollectionTableViewProps> = ({
     const { formatValue } = useCurrency();
 
     const customFieldNames = new Map(customFields.map((field) => [field._id, field.name]));
-    const hasCustomColumns = columns.some(isCustomTableColumn);
     const tableWidthRem = columns.reduce((sum, key) => sum + tableColumnWidthRem(key, customFields), 0);
 
     const renderHeader = (key: TableColumnKey) => {
@@ -99,123 +91,8 @@ const CollectionTableView: React.FC<CollectionTableViewProps> = ({
         );
     };
 
-    const renderCell = (item: CollectionItem, key: TableColumnKey) => {
-        switch (key) {
-            case 'cover':
-                return (
-                    <div className="w-12 h-12 rounded-field overflow-hidden bg-base-300">
-                        <img
-                            src={item.album.thumb || item.album.cover_image}
-                            alt=""
-                            loading="lazy"
-                            className="w-full h-full object-cover"
-                        />
-                    </div>
-                );
-            case 'artist':
-                return (
-                    <div className="font-bold truncate" title={item.album.artist}>
-                        {item.album.artist}
-                    </div>
-                );
-            case 'album':
-                return (
-                    <div className="font-semibold truncate" title={item.album.title}>
-                        {item.album.title}
-                    </div>
-                );
-            case 'format':
-                return (
-                    <>
-                        <div className="flex min-w-0 items-center gap-2">
-                            <div className="badge badge-secondary min-w-0 max-w-full" title={item.format.name}>
-                                <span className="min-w-0 truncate">{item.format.name}</span>
-                            </div>
-                            <FormatVerificationBadge verification={item.formatVerification} />
-                        </div>
-                        {item.format.text && item.format.text !== item.format.name && (
-                            <div className="mt-1.5">
-                                <FormatColorBadge
-                                    text={item.format.text}
-                                    maxChars={20}
-                                    className="text-xs min-h-5 py-0.5"
-                                    title={item.format.text}
-                                />
-                            </div>
-                        )}
-                    </>
-                );
-            case 'label': {
-                const label = item.album.labels?.[0]?.name;
-                return label ? (
-                    <span className="text-sm truncate block" title={label}>
-                        {stripDiscogsSuffix(label)}
-                    </span>
-                ) : (
-                    <EmptyCell />
-                );
-            }
-            case 'catalogNumber': {
-                const catalogNumber = item.album.labels?.[0]?.catno;
-                return catalogNumber ? (
-                    <span className="text-sm truncate block tabular-nums" title={catalogNumber}>
-                        {catalogNumber}
-                    </span>
-                ) : (
-                    <EmptyCell />
-                );
-            }
-            case 'year':
-                return <span className="tabular-nums">{item.album.year || t('common.na')}</span>;
-            case 'genres': {
-                const styles = item.album.styles?.filter(Boolean) ?? [];
-                return styles.length > 0 ? (
-                    <span className="text-sm truncate block" title={styles.join(', ')}>
-                        {styles.join(', ')}
-                    </span>
-                ) : (
-                    <EmptyCell />
-                );
-            }
-            case 'addedAt':
-                return (
-                    <span className="tabular-nums">
-                        {new Date(item.addedAt).toLocaleDateString(i18n.language)}
-                    </span>
-                );
-            case 'price': {
-                const value = getItemValue(item);
-                return value > 0 ? (
-                    <span className="font-semibold">{formatValue(value)}</span>
-                ) : (
-                    <EmptyCell />
-                );
-            }
-            case 'mediaCondition':
-                return item.mediaCondition ? (
-                    <span className="badge badge-ghost badge-sm">{item.mediaCondition}</span>
-                ) : (
-                    <EmptyCell />
-                );
-            case 'sleeveCondition':
-                return item.sleeveCondition ? (
-                    <span className="badge badge-ghost badge-sm">{item.sleeveCondition}</span>
-                ) : (
-                    <EmptyCell />
-                );
-            default: {
-                const fieldId = customFieldIdFromColumn(key);
-                const value = fieldId && hasCustomColumns
-                    ? normalizeCustomFieldValues(item.customFields)[fieldId]
-                    : '';
-                return value ? (
-                    <span className="text-sm truncate block" title={value}>{value}</span>
-                ) : (
-                    <EmptyCell />
-                );
-            }
-        }
-    };
+    const renderCell = (item: CollectionItem, key: TableColumnKey) =>
+        renderCollectionCell({ item, column: key, t, language: i18n.language, formatValue });
 
     return (
         <div className="overflow-x-auto">

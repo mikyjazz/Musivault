@@ -58,6 +58,21 @@ export const DEFAULT_TABLE_COLUMNS: readonly TableColumnKey[] = [
     'price',
 ];
 
+/** What the list showed before its columns became selectable. */
+export const DEFAULT_LIST_COLUMNS: readonly TableColumnKey[] = [
+    'cover',
+    'album',
+    'format',
+    'year',
+    'price',
+];
+
+/**
+ * The list view groups records under an artist band, so the artist is always
+ * on screen and is not offered as a column there.
+ */
+export const LIST_HIDDEN_COLUMNS: readonly TableColumnKey[] = ['artist'];
+
 const BASE_KEYS = new Set<string>(BASE_TABLE_COLUMNS.map((column) => column.key));
 const BASE_ORDER = new Map<string, number>(
     BASE_TABLE_COLUMNS.map((column, index) => [column.key, index])
@@ -160,4 +175,27 @@ export function tableColumnsFromPreference(
 ): TableColumnKey[] {
     const valid = normalizeTableColumns(stored, customFields);
     return valid.length > 0 ? valid : [...DEFAULT_TABLE_COLUMNS];
+}
+
+/** Same normalisation as the table, without the column the artist band replaces. */
+export function normalizeListColumns(
+    keys: readonly string[] | null | undefined,
+    customFields: CustomFieldDefinition[]
+): TableColumnKey[] {
+    return normalizeTableColumns(
+        (keys ?? []).filter((key) => !LIST_HIDDEN_COLUMNS.includes(key as TableColumnKey)),
+        customFields
+    );
+}
+
+/**
+ * Turns the stored list preference into a renderable column list. A missing or
+ * stale selection falls back to the columns the list showed before.
+ */
+export function listColumnsFromPreference(
+    stored: readonly string[] | null | undefined,
+    customFields: CustomFieldDefinition[]
+): TableColumnKey[] {
+    const valid = normalizeListColumns(stored, customFields);
+    return valid.length > 0 ? valid : [...DEFAULT_LIST_COLUMNS];
 }

@@ -13,6 +13,8 @@ export interface Preferences {
     sortIgnoreLeadingArticle: boolean;
     /** Visible columns in the collection table: base keys or `custom:<fieldId>`. */
     tableColumns: string[];
+    /** Visible columns in the collection list: base keys or `custom:<fieldId>`. */
+    listColumns: string[];
     /** Styles unchecked in Discover's upcoming releases. Empty = show all. */
     discoverExcludedStyles: string[];
     /** Styles followed on top of the collection's own, so a new member still gets upcoming releases. */

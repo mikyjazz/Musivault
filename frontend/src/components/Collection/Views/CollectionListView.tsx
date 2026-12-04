@@ -1,16 +1,35 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CollectionItem } from '../../../types/collection.types';
-import { getItemValue } from '../../../utils/itemValue';
-import { getImageUrl } from '../../../utils/imageUrl';
-import { revealIfCached } from '../../../utils/imageReveal';
-import FormatVerificationBadge from '../../Common/FormatVerificationBadge';
-import FormatColorBadge from '../../Common/FormatColorBadge';
+import type { CustomFieldDefinition } from '../../../types/customFields.types';
+import {
+    BASE_TABLE_COLUMNS,
+    DEFAULT_LIST_COLUMNS,
+    customFieldIdFromColumn,
+    tableColumnWidthRem,
+    type TableColumnKey,
+} from '../../../constants/tableColumns';
 import { useCurrency } from '../../../hooks/useCurrency';
+import { renderCollectionCell } from './CollectionCell';
+
+/**
+ * The list had its own proportions before the columns became configurable;
+ * keep them for the fields it showed, and use the shared widths for the rest.
+ */
+const LIST_BASE_WIDTH_REM: Partial<Record<TableColumnKey, number>> = {
+    cover: 4,
+    album: 14,
+    format: 14,
+    year: 5,
+    price: 7,
+};
 
 interface CollectionListViewProps {
     groupedItems: Record<string, CollectionItem[]>;
     onItemClick: (item: CollectionItem) => void;
+    /** What to draw, in order. Falls back to the columns the list always showed. */
+    columns?: TableColumnKey[];
+    customFields?: CustomFieldDefinition[];
 }
 
 /**
@@ -23,96 +42,84 @@ interface CollectionListViewProps {
  */
 const CollectionListView: React.FC<CollectionListViewProps> = ({
     groupedItems,
-    onItemClick
+    onItemClick,
+    columns,
+    customFields = []
 }) => {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const { formatValue } = useCurrency();
+
+    const visibleColumns = columns && columns.length > 0 ? columns : DEFAULT_LIST_COLUMNS;
+    const customFieldNames = new Map(customFields.map((field) => [field._id, field.name]));
+    const columnWidthRem = (key: TableColumnKey) =>
+        LIST_BASE_WIDTH_REM[key] ?? tableColumnWidthRem(key, customFields);
+    const tableWidthRem = visibleColumns.reduce((sum, key) => sum + columnWidthRem(key), 0);
+
+    const renderHeader = (key: TableColumnKey) => {
+        const customFieldId = customFieldIdFromColumn(key);
+        const baseColumn = BASE_TABLE_COLUMNS.find((column) => column.key === key);
+
+        if (customFieldId) {
+            const name = customFieldNames.get(customFieldId) ?? '';
+            return (
+                <th key={key}>
+                    <span className="block truncate" title={name}>{name}</span>
+                </th>
+            );
+        }
+
+        return (
+            <th key={key} className={key === 'price' ? 'text-right' : undefined}>
+                {t(baseColumn?.labelKey ?? '')}
+            </th>
+        );
+    };
 
     return (
         <div className="overflow-x-auto">
-            <table className="table table-fixed w-full min-w-176">
+            <table className="table table-fixed w-full" style={{ minWidth: `${tableWidthRem}rem` }}>
                 <colgroup>
-                    <col className="w-16" />
-                    <col />
-                    <col className="w-56" />
-                    <col className="w-20" />
-                    <col className="w-28" />
+                    {visibleColumns.map((key) => (
+                        <col key={key} style={{ width: `${columnWidthRem(key)}rem` }} />
+                    ))}
                 </colgroup>
                 <thead>
-                    <tr>
-                        <th>{t('album.cover')}</th>
-                        <th>{t('common.album')}</th>
-                        <th>{t('common.format')}</th>
-                        <th>{t('common.year')}</th>
-                        <th className="text-right">{t('stats.value')}</th>
-                    </tr>
+                    <tr>{visibleColumns.map(renderHeader)}</tr>
                 </thead>
                 <tbody>
                     {Object.entries(groupedItems).map(([artist, items]) => (
                         <React.Fragment key={artist}>
                             <tr className="bg-base-200">
-                                <th colSpan={5} className="text-base font-bold text-base-content">
+                                <th colSpan={visibleColumns.length} className="text-base font-bold text-base-content">
                                     {artist}
                                     <span className="ml-2 font-normal text-sm text-base-content/50">
                                         {items.length}
                                     </span>
                                 </th>
                             </tr>
-                            {items.map((item) => {
-                                const value = getItemValue(item);
-                                return (
-                                    <tr
-                                        key={item._id}
-                                        onClick={() => onItemClick(item)}
-                                        className="hover:bg-base-300 cursor-pointer"
-                                    >
-                                        <td>
-                                            <div className="w-12 h-12 rounded-field overflow-hidden bg-base-300">
-                                                <img
-                                                    ref={revealIfCached}
-                                                    src={getImageUrl(item.album.thumb || item.album.cover_image)}
-                                                    alt=""
-                                                    loading="lazy"
-                                                    decoding="async"
-                                                    className="w-full h-full object-cover opacity-0 transition-opacity duration-300"
-                                                    onLoad={(e) => { e.currentTarget.classList.remove('opacity-0'); }}
-                                                />
-                                            </div>
+                            {items.map((item) => (
+                                <tr
+                                    key={item._id}
+                                    onClick={() => onItemClick(item)}
+                                    className="hover:bg-base-300 cursor-pointer"
+                                >
+                                    {visibleColumns.map((key) => (
+                                        <td
+                                            key={key}
+                                            className={key === 'price' ? 'text-right tabular-nums' : undefined}
+                                        >
+                                            {renderCollectionCell({
+                                                item,
+                                                column: key,
+                                                t,
+                                                language: i18n.language,
+                                                formatValue,
+                                                variant: 'list'
+                                            })}
                                         </td>
-                                        <td>
-                                            <div className="font-bold truncate" title={item.album.title}>
-                                                {item.album.title}
-                                            </div>
-                                        </td>
-                                        <td>
-                                            <div className="flex items-center gap-2 min-w-0">
-                                                <span className="font-semibold truncate">{item.format.name}</span>
-                                                <FormatVerificationBadge verification={item.formatVerification} />
-                                            </div>
-                                            {item.format.text && item.format.text !== item.format.name && (
-                                                <div className="mt-1">
-                                                    <FormatColorBadge
-                                                        text={item.format.text}
-                                                        maxChars={20}
-                                                        className="text-xs min-h-5 py-0.5"
-                                                        title={item.format.text}
-                                                    />
-                                                </div>
-                                            )}
-                                        </td>
-                                        <td className="tabular-nums">{item.album.year}</td>
-                                        <td className="text-right tabular-nums">
-                                            {value > 0 ? (
-                                                <span className="font-semibold">
-                                                    {formatValue(value)}
-                                                </span>
-                                            ) : (
-                                                <span className="text-base-content/30">—</span>
-                                            )}
-                                        </td>
-                                    </tr>
-                                );
-                            })}
+                                    ))}
+                                </tr>
+                            ))}
                         </React.Fragment>
                     ))}
                 </tbody>

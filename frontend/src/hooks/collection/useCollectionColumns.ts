@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getPreferences, updatePreferences } from '../../api/preferences';
 import { getCustomFields } from '../../api/customFields';
 import {
+    DEFAULT_LIST_COLUMNS,
     DEFAULT_TABLE_COLUMNS,
+    listColumnsFromPreference,
+    normalizeListColumns,
     normalizeTableColumns,
     tableColumnsFromPreference,
     type TableColumnKey,
@@ -10,16 +13,19 @@ import {
 import type { CustomFieldDefinition } from '../../types/customFields.types';
 
 /**
- * Loads the collection table's visible columns from the user's preferences and
- * keeps them in sync. Custom-field definitions travel with them because a
- * column is only usable while its field still exists.
+ * Loads the visible columns of the collection table and list from the user's
+ * preferences and keeps them in sync. The two views have their own selection,
+ * because the list groups by artist and starts from a shorter set of columns.
+ * Custom-field definitions travel with them because a column is only usable
+ * while its field still exists.
  *
  * Saves are chained rather than fired in parallel: each request carries the
- * whole selection, so an earlier answer landing last would silently undo the
- * user's latest tick.
+ * whole selection for one view, so an earlier answer landing last would
+ * silently undo the user's latest tick.
  */
-export function useTableColumns(enabled = true, onSaveError?: () => void) {
-    const [columns, setColumns] = useState<TableColumnKey[]>(() => [...DEFAULT_TABLE_COLUMNS]);
+export function useCollectionColumns(enabled = true, onSaveError?: () => void) {
+    const [tableColumns, setTableColumns] = useState<TableColumnKey[]>(() => [...DEFAULT_TABLE_COLUMNS]);
+    const [listColumns, setListColumns] = useState<TableColumnKey[]>(() => [...DEFAULT_LIST_COLUMNS]);
     const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
     const [isLoading, setIsLoading] = useState(enabled);
 
@@ -33,7 +39,8 @@ export function useTableColumns(enabled = true, onSaveError?: () => void) {
     useEffect(() => {
         if (!enabled) {
             setCustomFields([]);
-            setColumns([...DEFAULT_TABLE_COLUMNS]);
+            setTableColumns([...DEFAULT_TABLE_COLUMNS]);
+            setListColumns([...DEFAULT_LIST_COLUMNS]);
             setIsLoading(false);
             return;
         }
@@ -50,7 +57,8 @@ export function useTableColumns(enabled = true, onSaveError?: () => void) {
             const prefs = prefsResult.status === 'fulfilled' ? prefsResult.value : null;
 
             setCustomFields(fields);
-            setColumns(tableColumnsFromPreference(prefs?.tableColumns, fields));
+            setTableColumns(tableColumnsFromPreference(prefs?.tableColumns, fields));
+            setListColumns(listColumnsFromPreference(prefs?.listColumns, fields));
             setIsLoading(false);
         });
 
@@ -59,35 +67,60 @@ export function useTableColumns(enabled = true, onSaveError?: () => void) {
         };
     }, [enabled]);
 
-    const persist = useCallback((next: TableColumnKey[]) => {
+    const persist = useCallback((patch: { tableColumns?: TableColumnKey[]; listColumns?: TableColumnKey[] }) => {
         saveChain.current = saveChain.current
             .catch(() => undefined)
-            .then(() => updatePreferences({ tableColumns: next }))
+            .then(() => updatePreferences(patch))
             .catch((error) => {
-                console.error('Failed to save the table columns:', error);
+                console.error('Failed to save the collection columns:', error);
                 onSaveErrorRef.current?.();
             });
     }, []);
 
-    const changeColumns = useCallback(
+    const changeTableColumns = useCallback(
         (next: TableColumnKey[]) => {
             const ordered = normalizeTableColumns(next, customFields);
             // A table with no columns would look broken; the UI disables the
             // last tick, and this guard keeps a stale event from getting there.
             if (ordered.length === 0) return;
 
-            setColumns(ordered);
-            persist(ordered);
+            setTableColumns(ordered);
+            persist({ tableColumns: ordered });
         },
         [customFields, persist]
     );
 
-    const resetColumns = useCallback(() => {
-        setColumns([...DEFAULT_TABLE_COLUMNS]);
+    const changeListColumns = useCallback(
+        (next: TableColumnKey[]) => {
+            const ordered = normalizeListColumns(next, customFields);
+            if (ordered.length === 0) return;
+
+            setListColumns(ordered);
+            persist({ listColumns: ordered });
+        },
+        [customFields, persist]
+    );
+
+    const resetTableColumns = useCallback(() => {
+        setTableColumns([...DEFAULT_TABLE_COLUMNS]);
         // An empty preference means "use the defaults", so columns added to the
         // app later show up for users who never customised anything.
-        persist([]);
+        persist({ tableColumns: [] });
     }, [persist]);
 
-    return { columns, customFields, isLoading, changeColumns, resetColumns };
+    const resetListColumns = useCallback(() => {
+        setListColumns([...DEFAULT_LIST_COLUMNS]);
+        persist({ listColumns: [] });
+    }, [persist]);
+
+    return {
+        tableColumns,
+        listColumns,
+        customFields,
+        isLoading,
+        changeTableColumns,
+        changeListColumns,
+        resetTableColumns,
+        resetListColumns
+    };
 }

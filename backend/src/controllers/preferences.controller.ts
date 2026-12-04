@@ -82,7 +82,7 @@ export async function updatePreferences(req: Request, res: Response) {
             return;
         }
 
-        const { theme, isPublic, wideScreenMode, language, enableConditionGrading, preferredCurrency, sortIgnoreLeadingArticle, tableColumns, discoverExcludedStyles, discoverIncludedStyles, discoverLocation, discoverRadiusKm } = req.body;
+        const { theme, isPublic, wideScreenMode, language, enableConditionGrading, preferredCurrency, sortIgnoreLeadingArticle, tableColumns, listColumns, discoverExcludedStyles, discoverIncludedStyles, discoverLocation, discoverRadiusKm } = req.body;
 
         const user = await User.findById(req.user._id);
         if (!user) {
@@ -124,6 +124,13 @@ export async function updatePreferences(req: Request, res: Response) {
                 return;
             }
             user.preferences = { ...user.preferences, tableColumns };
+        }
+        if (listColumns !== undefined) {
+            if (!Array.isArray(listColumns) || listColumns.length > 100 || listColumns.some((column) => typeof column !== 'string')) {
+                res.status(400).json({ message: "listColumns must be an array of at most 100 strings" });
+                return;
+            }
+            user.preferences = { ...user.preferences, listColumns };
         }
         if (discoverExcludedStyles !== undefined) {
             if (!Array.isArray(discoverExcludedStyles) || discoverExcludedStyles.some((s) => typeof s !== 'string')) {

@@ -11,8 +11,9 @@ import PublicAlbumModal from '../Modal/PublicAlbumModal';
 import { useCollectionFilters } from '../../hooks/collection/useCollectionFilters';
 import { useCollectionSort } from '../../hooks/collection/useCollectionSort';
 import { useCollectionStats } from '../../hooks/collection/useCollectionStats';
-import { useTableColumns } from '../../hooks/collection/useTableColumns';
+import { useCollectionColumns } from '../../hooks/collection/useCollectionColumns';
 import { useArtistSortPreference } from '../../hooks/useArtistSortPreference';
+import { LIST_HIDDEN_COLUMNS } from '../../constants/tableColumns';
 import { toastService } from '../../utils/toast';
 import type { CollectionItem, LayoutType, CollectionViewMode } from '../../types/collection.types';
 import { hasActiveFormatVerificationIssue } from '../../utils/formatVerification';
@@ -107,12 +108,19 @@ const CollectionContent: React.FC<CollectionContentProps> = ({
     // A public collection keeps the historical columns: a visitor has no
     // preferences of their own, and the owner's are private.
     const {
-        columns: tableColumns,
+        tableColumns,
+        listColumns,
         customFields,
-        isLoading: isLoadingTableColumns,
-        changeColumns: handleTableColumnsChange,
-        resetColumns: handleResetTableColumns
-    } = useTableColumns(!readOnly, () => toastService.error(t('settings.failedUpdateSetting')));
+        isLoading: isLoadingColumns,
+        changeTableColumns: handleTableColumnsChange,
+        changeListColumns: handleListColumnsChange,
+        resetTableColumns: handleResetTableColumns,
+        resetListColumns: handleResetListColumns
+    } = useCollectionColumns(!readOnly, () => toastService.error(t('settings.failedUpdateSetting')));
+    // The picker edits whichever layout is on screen; the grid has none.
+    const layoutColumns = layout === 'list' ? listColumns : tableColumns;
+    const handleColumnsChange = layout === 'list' ? handleListColumnsChange : handleTableColumnsChange;
+    const handleResetColumns = layout === 'list' ? handleResetListColumns : handleResetTableColumns;
     // Format mismatches are a private housekeeping signal, so a visitor never gets
     // the toggle even though the shared items carry the flag.
     const issueCount = useMemo(
@@ -199,11 +207,12 @@ const CollectionContent: React.FC<CollectionContentProps> = ({
                 searchPlaceholder={t(SEARCH_PLACEHOLDER_KEYS[viewMode])}
                 layout={isAggregateMode ? undefined : layout}
                 onLayoutChange={isAggregateMode ? undefined : setLayout}
-                tableColumns={readOnly ? undefined : tableColumns}
-                onTableColumnsChange={readOnly ? undefined : handleTableColumnsChange}
-                onResetTableColumns={readOnly ? undefined : handleResetTableColumns}
+                columns={readOnly ? undefined : layoutColumns}
+                onColumnsChange={readOnly ? undefined : handleColumnsChange}
+                onResetColumns={readOnly ? undefined : handleResetColumns}
                 customFields={readOnly ? undefined : customFields}
-                isTableColumnsLoading={!readOnly && isLoadingTableColumns}
+                hiddenColumns={layout === 'list' ? LIST_HIDDEN_COLUMNS : undefined}
+                isColumnsLoading={!readOnly && isLoadingColumns}
             />
 
             {viewMode === 'tracks' ? (
@@ -250,6 +259,8 @@ const CollectionContent: React.FC<CollectionContentProps> = ({
                                 <CollectionListView
                                     groupedItems={groupedByArtist}
                                     onItemClick={handleItemClick}
+                                    columns={listColumns}
+                                    customFields={customFields}
                                 />
                             )}
                         </>

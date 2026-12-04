@@ -21,6 +21,8 @@ export interface IUserPreferences {
   sortIgnoreLeadingArticle: boolean
   /** Visible columns in the collection table: base keys or `custom:<fieldId>`. */
   tableColumns: string[]
+  /** Visible columns in the collection list: base keys or `custom:<fieldId>`. */
+  listColumns: string[]
   /** Styles the user unchecked in Discover's upcoming releases. Empty = show all. */
   discoverExcludedStyles: string[]
   /** Styles the user follows on top of those in their collection (lowercase). Feeds the upcoming releases fetch. */
@@ -117,6 +119,10 @@ const userSchema = new Schema<IUser>({
       default: false
     },
     tableColumns: {
+      type: [String],
+      default: []
+    },
+    listColumns: {
       type: [String],
       default: []
     },

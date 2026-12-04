@@ -30,12 +30,14 @@ interface CollectionFiltersProps {
     /** Omitted where the layouts have nothing to draw. */
     layout?: LayoutType;
     onLayoutChange?: (layout: LayoutType) => void;
-    /** Columns currently drawn by the table view; the picker only edits these. */
-    tableColumns?: TableColumnKey[];
-    onTableColumnsChange?: (columns: TableColumnKey[]) => void;
-    onResetTableColumns?: () => void;
+    /** Columns currently drawn by the active layout; the picker only edits these. */
+    columns?: TableColumnKey[];
+    onColumnsChange?: (columns: TableColumnKey[]) => void;
+    onResetColumns?: () => void;
     customFields?: CustomFieldDefinition[];
-    isTableColumnsLoading?: boolean;
+    /** Columns the active layout cannot draw, such as the artist band in the list. */
+    hiddenColumns?: readonly TableColumnKey[];
+    isColumnsLoading?: boolean;
 }
 
 const LAYOUTS: { value: LayoutType; labelKey: string; Icon: React.ElementType }[] = [
@@ -73,11 +75,12 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
     searchPlaceholder,
     layout,
     onLayoutChange,
-    tableColumns,
-    onTableColumnsChange,
-    onResetTableColumns,
+    columns,
+    onColumnsChange,
+    onResetColumns,
     customFields = [],
-    isTableColumnsLoading = false
+    hiddenColumns = [],
+    isColumnsLoading = false
 }) => {
     const { t } = useTranslation();
     const [isPanelOpen, setIsPanelOpen] = useState(false);
@@ -89,16 +92,20 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
     const showIssueToggle = issueCount >= 1 || filters.issueStatus === 'issues';
     const showSearch = searchTerm !== undefined && !!onSearchChange;
     const showLayouts = !!layout && !!onLayoutChange;
-    const showColumnPicker = layout === 'table' && !!tableColumns && !!onTableColumnsChange;
+    const showColumnPicker =
+        (layout === 'table' || layout === 'list') && !!columns && !!onColumnsChange;
+    const selectableBaseColumns = BASE_TABLE_COLUMNS.filter(
+        ({ key }) => !hiddenColumns.includes(key)
+    );
 
-    const selectedColumns = new Set(tableColumns ?? []);
+    const selectedColumns = new Set(columns ?? []);
     const toggleColumn = (key: TableColumnKey) => {
-        if (!tableColumns || !onTableColumnsChange) return;
+        if (!columns || !onColumnsChange) return;
         const isSelected = selectedColumns.has(key);
-        // The table cannot render zero columns, so keep the last one ticked.
-        if (isSelected && tableColumns.length <= 1) return;
-        onTableColumnsChange(
-            isSelected ? tableColumns.filter((column) => column !== key) : [...tableColumns, key]
+        // A view cannot render zero columns, so keep the last one ticked.
+        if (isSelected && columns.length <= 1) return;
+        onColumnsChange(
+            isSelected ? columns.filter((column) => column !== key) : [...columns, key]
         );
     };
 
@@ -217,9 +224,9 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
                             className="btn btn-sm btn-ghost"
                             title={t('collection.columns')}
                             aria-label={t('collection.columns')}
-                            disabled={isTableColumnsLoading}
+                            disabled={isColumnsLoading}
                         >
-                            {isTableColumnsLoading
+                            {isColumnsLoading
                                 ? <span className="loading loading-spinner loading-xs"></span>
                                 : <Columns3 size={16} />}
                             <span className="hidden sm:inline">{t('collection.columns')}</span>
@@ -233,7 +240,7 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
                                 <div className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-base-content/50">
                                     {t('collection.columns')}
                                 </div>
-                                {BASE_TABLE_COLUMNS.map(({ key, labelKey }) => {
+                                {selectableBaseColumns.map(({ key, labelKey }) => {
                                     const checked = selectedColumns.has(key);
                                     return (
                                         <label
@@ -245,7 +252,7 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
                                                 className="checkbox checkbox-sm"
                                                 checked={checked}
                                                 onChange={() => toggleColumn(key)}
-                                                disabled={checked && (tableColumns?.length ?? 0) <= 1}
+                                                disabled={checked && (columns?.length ?? 0) <= 1}
                                             />
                                             <span className="text-sm">{t(labelKey)}</span>
                                         </label>
@@ -271,7 +278,7 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
                                                         className="checkbox checkbox-sm shrink-0"
                                                         checked={checked}
                                                         onChange={() => toggleColumn(key)}
-                                                        disabled={checked && (tableColumns?.length ?? 0) <= 1}
+                                                        disabled={checked && (columns?.length ?? 0) <= 1}
                                                     />
                                                     <span className="text-sm truncate" title={field.name}>{field.name}</span>
                                                 </label>
@@ -284,8 +291,8 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
                             <div className="divider my-1"></div>
                             <button
                                 className="btn btn-ghost btn-xs w-full"
-                                onClick={() => onResetTableColumns?.()}
-                                disabled={!onResetTableColumns}
+                                onClick={() => onResetColumns?.()}
+                                disabled={!onResetColumns}
                             >
                                 {t('collection.resetColumns')}
                             </button>

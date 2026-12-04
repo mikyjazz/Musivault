@@ -16,6 +16,7 @@ const serverPreferences: Preferences = {
     preferredCurrency: 'CAD',
     sortIgnoreLeadingArticle: false,
     tableColumns: [],
+    listColumns: [],
     discoverExcludedStyles: [],
     discoverIncludedStyles: [],
     discoverRadiusKm: 25,
