@@ -53,14 +53,14 @@ const renderList = (columns: TableColumnKey[]) =>
     );
 
 describe('CollectionListView columns', () => {
-    it('draws the artist band and only the selected columns', () => {
-        renderList(['album', 'year']);
+    it('always draws the cover and the album next to the chosen columns', () => {
+        renderList(['year']);
 
         expect(screen.getByText('Miles Davis')).toBeInTheDocument();
+        expect(screen.getByText('album.cover')).toBeInTheDocument();
         expect(screen.getByText('common.album')).toBeInTheDocument();
         expect(screen.getByText('common.year')).toBeInTheDocument();
         expect(screen.queryByText('stats.value')).not.toBeInTheDocument();
-        expect(screen.queryByText('album.cover')).not.toBeInTheDocument();
     });
 
     it('can add a custom field as a column', () => {

@@ -6,6 +6,7 @@ import {
     BASE_TABLE_COLUMNS,
     DEFAULT_LIST_COLUMNS,
     customFieldIdFromColumn,
+    normalizeListColumns,
     tableColumnWidthRem,
     type TableColumnKey,
 } from '../../../constants/tableColumns';
@@ -15,6 +16,8 @@ import { renderCollectionCell } from './CollectionCell';
 /**
  * The list had its own proportions before the columns became configurable;
  * keep them for the fields it showed, and use the shared widths for the rest.
+ * The album has no fixed width: it takes the space left by the other columns,
+ * exactly as it did before, so a wide window does not stretch every column.
  */
 const LIST_BASE_WIDTH_REM: Partial<Record<TableColumnKey, number>> = {
     cover: 4,
@@ -49,11 +52,21 @@ const CollectionListView: React.FC<CollectionListViewProps> = ({
     const { t, i18n } = useTranslation();
     const { formatValue } = useCurrency();
 
-    const visibleColumns = columns && columns.length > 0 ? columns : DEFAULT_LIST_COLUMNS;
+    // The cover and the album title are not optional: the list is unusable
+    // without them, so they are restored even if a selection left them out.
+    const visibleColumns =
+        columns && columns.length > 0
+            ? normalizeListColumns(columns, customFields)
+            : DEFAULT_LIST_COLUMNS;
     const customFieldNames = new Map(customFields.map((field) => [field._id, field.name]));
     const columnWidthRem = (key: TableColumnKey) =>
         LIST_BASE_WIDTH_REM[key] ?? tableColumnWidthRem(key, customFields);
-    const tableWidthRem = visibleColumns.reduce((sum, key) => sum + columnWidthRem(key), 0);
+    // The album is the flexible column, so it is left without a width and only
+    // contributes its minimum to the table's own minimum.
+    const tableMinWidthRem = visibleColumns.reduce(
+        (sum, key) => sum + (key === 'album' ? 0 : columnWidthRem(key)),
+        columnWidthRem('album')
+    );
 
     const renderHeader = (key: TableColumnKey) => {
         const customFieldId = customFieldIdFromColumn(key);
@@ -77,11 +90,13 @@ const CollectionListView: React.FC<CollectionListViewProps> = ({
 
     return (
         <div className="overflow-x-auto">
-            <table className="table table-fixed w-full" style={{ minWidth: `${tableWidthRem}rem` }}>
+            <table className="table table-fixed w-full" style={{ minWidth: `${tableMinWidthRem}rem` }}>
                 <colgroup>
-                    {visibleColumns.map((key) => (
-                        <col key={key} style={{ width: `${columnWidthRem(key)}rem` }} />
-                    ))}
+                    {visibleColumns.map((key) =>
+                        key === 'album'
+                            ? <col key={key} />
+                            : <col key={key} style={{ width: `${columnWidthRem(key)}rem` }} />
+                    )}
                 </colgroup>
                 <thead>
                     <tr>{visibleColumns.map(renderHeader)}</tr>

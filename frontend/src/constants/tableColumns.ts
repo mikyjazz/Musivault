@@ -68,6 +68,12 @@ export const DEFAULT_LIST_COLUMNS: readonly TableColumnKey[] = [
 ];
 
 /**
+ * The list view always draws the cover and the album title, so they are not
+ * optional columns and the picker does not offer them.
+ */
+export const LIST_FIXED_COLUMNS: readonly TableColumnKey[] = ['cover', 'album'];
+
+/**
  * The list view groups records under an artist band, so the artist is always
  * on screen and is not offered as a column there.
  */
@@ -177,25 +183,33 @@ export function tableColumnsFromPreference(
     return valid.length > 0 ? valid : [...DEFAULT_TABLE_COLUMNS];
 }
 
-/** Same normalisation as the table, without the column the artist band replaces. */
+/**
+ * Normalises the list selection and puts back the columns the list always
+ * draws. The artist is dropped because its band already shows it.
+ */
 export function normalizeListColumns(
     keys: readonly string[] | null | undefined,
     customFields: CustomFieldDefinition[]
 ): TableColumnKey[] {
-    return normalizeTableColumns(
-        (keys ?? []).filter((key) => !LIST_HIDDEN_COLUMNS.includes(key as TableColumnKey)),
-        customFields
+    const selectable = (keys ?? []).filter(
+        (key) => !LIST_HIDDEN_COLUMNS.includes(key as TableColumnKey)
     );
+    const withFixed = [
+        ...LIST_FIXED_COLUMNS,
+        ...selectable.filter((key) => !LIST_FIXED_COLUMNS.includes(key as TableColumnKey)),
+    ];
+    return normalizeTableColumns(withFixed, customFields);
 }
 
 /**
- * Turns the stored list preference into a renderable column list. A missing or
- * stale selection falls back to the columns the list showed before.
+ * Turns the stored list preference into a renderable column list. A missing
+ * selection falls back to the columns the list showed before; otherwise the
+ * fixed columns are restored even if an older saved selection lacked them.
  */
 export function listColumnsFromPreference(
     stored: readonly string[] | null | undefined,
     customFields: CustomFieldDefinition[]
 ): TableColumnKey[] {
-    const valid = normalizeListColumns(stored, customFields);
-    return valid.length > 0 ? valid : [...DEFAULT_LIST_COLUMNS];
+    if (!stored || stored.length === 0) return [...DEFAULT_LIST_COLUMNS];
+    return normalizeListColumns(stored, customFields);
 }

@@ -13,7 +13,7 @@ import { useCollectionSort } from '../../hooks/collection/useCollectionSort';
 import { useCollectionStats } from '../../hooks/collection/useCollectionStats';
 import { useCollectionColumns } from '../../hooks/collection/useCollectionColumns';
 import { useArtistSortPreference } from '../../hooks/useArtistSortPreference';
-import { LIST_HIDDEN_COLUMNS } from '../../constants/tableColumns';
+import { LIST_FIXED_COLUMNS, LIST_HIDDEN_COLUMNS } from '../../constants/tableColumns';
 import { toastService } from '../../utils/toast';
 import type { CollectionItem, LayoutType, CollectionViewMode } from '../../types/collection.types';
 import { hasActiveFormatVerificationIssue } from '../../utils/formatVerification';
@@ -211,7 +211,12 @@ const CollectionContent: React.FC<CollectionContentProps> = ({
                 onColumnsChange={readOnly ? undefined : handleColumnsChange}
                 onResetColumns={readOnly ? undefined : handleResetColumns}
                 customFields={readOnly ? undefined : customFields}
-                hiddenColumns={layout === 'list' ? LIST_HIDDEN_COLUMNS : undefined}
+                hiddenColumns={
+                    layout === 'list'
+                        ? [...LIST_HIDDEN_COLUMNS, ...LIST_FIXED_COLUMNS]
+                        : undefined
+                }
+                fixedColumns={layout === 'list' ? LIST_FIXED_COLUMNS : undefined}
                 isColumnsLoading={!readOnly && isLoadingColumns}
             />
 

@@ -37,6 +37,8 @@ interface CollectionFiltersProps {
     customFields?: CustomFieldDefinition[];
     /** Columns the active layout cannot draw, such as the artist band in the list. */
     hiddenColumns?: readonly TableColumnKey[];
+    /** Columns that must stay selected even though the picker does not offer them. */
+    fixedColumns?: readonly TableColumnKey[];
     isColumnsLoading?: boolean;
 }
 
@@ -80,6 +82,7 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
     onResetColumns,
     customFields = [],
     hiddenColumns = [],
+    fixedColumns = [],
     isColumnsLoading = false
 }) => {
     const { t } = useTranslation();
@@ -99,11 +102,13 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
     );
 
     const selectedColumns = new Set(columns ?? []);
+    // The table keeps its last column because nothing else would be drawn. The
+    // list always has the fixed cover and album, so only those are required.
+    const minimumColumns = fixedColumns.length > 0 ? fixedColumns.length : 1;
     const toggleColumn = (key: TableColumnKey) => {
         if (!columns || !onColumnsChange) return;
         const isSelected = selectedColumns.has(key);
-        // A view cannot render zero columns, so keep the last one ticked.
-        if (isSelected && columns.length <= 1) return;
+        if (isSelected && columns.length <= minimumColumns) return;
         onColumnsChange(
             isSelected ? columns.filter((column) => column !== key) : [...columns, key]
         );
@@ -252,7 +257,7 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
                                                 className="checkbox checkbox-sm"
                                                 checked={checked}
                                                 onChange={() => toggleColumn(key)}
-                                                disabled={checked && (columns?.length ?? 0) <= 1}
+                                                disabled={checked && (columns?.length ?? 0) <= minimumColumns}
                                             />
                                             <span className="text-sm">{t(labelKey)}</span>
                                         </label>
@@ -278,7 +283,7 @@ const CollectionFilters: React.FC<CollectionFiltersProps> = ({
                                                         className="checkbox checkbox-sm shrink-0"
                                                         checked={checked}
                                                         onChange={() => toggleColumn(key)}
-                                                        disabled={checked && (columns?.length ?? 0) <= 1}
+                                                        disabled={checked && (columns?.length ?? 0) <= minimumColumns}
                                                     />
                                                     <span className="text-sm truncate" title={field.name}>{field.name}</span>
                                                 </label>

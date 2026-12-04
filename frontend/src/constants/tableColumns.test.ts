@@ -71,10 +71,9 @@ describe('table columns', () => {
         expect(listColumnsFromPreference([], [])).toEqual([...DEFAULT_LIST_COLUMNS]);
     });
 
-    it('keeps the artist out of the list columns, which already show it as a band', () => {
-        expect(normalizeListColumns(['artist', 'album', 'price'], [])).toEqual(['album', 'price']);
-        // A selection that only held the hidden column falls back to the defaults.
-        expect(listColumnsFromPreference(['artist'], [])).toEqual([...DEFAULT_LIST_COLUMNS]);
+    it('keeps the artist out and restores the fixed cover and album columns', () => {
+        expect(normalizeListColumns(['artist', 'price'], [])).toEqual(['cover', 'album', 'price']);
+        expect(listColumnsFromPreference(['artist'], [])).toEqual(['cover', 'album']);
     });
 
     it('normalises list columns while keeping custom fields', () => {
@@ -84,6 +83,7 @@ describe('table columns', () => {
                 customFields
             )
         ).toEqual([
+            'cover',
             'album',
             'price',
             customColumnKey(binder._id),
