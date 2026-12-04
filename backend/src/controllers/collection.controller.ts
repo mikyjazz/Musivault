@@ -1,14 +1,16 @@
 import { Request, Response } from 'express';
 import type { Express } from 'express';
 import axios from 'axios';
+import mongoose from 'mongoose';
 import fs from 'fs';
 import path from 'path';
 import Album, { IAlbum, ITrack, ILabel } from '../models/Album';
 import CollectionItem, { ICollectionItem, IAlbumOverrides } from '../models/CollectionItem';
-import { csvImportService } from '../services/import.service';
+import { csvImportService, upsertAlbumFromDiscogs } from '../services/import.service';
 import { csvExportService } from '../services/export.service';
-import { getMarketplaceStats, mapReleaseToAlbumUpdate } from '../services/discogs.service';
+import { fetchByReleaseId, getMarketplaceStats, mapReleaseToAlbumUpdate } from '../services/discogs.service';
 import { buildPriceCache, getPriceTTLHours, isPriceStale } from '../utils/price.utils';
+import { dropUpdatedRelease } from '../services/discogsSync.service';
 import { getUserStyles } from '../services/collection.service';
 import { discogsRequest, stripArtistSuffixes } from '../utils/discogs.utils';
 import type { DiscogsReleaseResponse } from '../types/discogs.types';
@@ -482,25 +484,40 @@ export async function addToCollection(req: Request, res: Response) {
 
     const { discogsId, title, artist, year, thumb, cover_image, format, genres, styles, tracklist, labels, mediaCondition, sleeveCondition } = req.body as AddToCollectionBody;
 
+    // discogsId goes straight into a Mongo query below; anything but a plain positive integer
+    // (e.g. a query operator object) must be rejected here, not passed through (A-17).
+    if (!Number.isInteger(discogsId) || discogsId <= 0) {
+      res.status(400).json({ message: 'discogsId must be a positive integer' });
+      return;
+    }
+
     // Find or create album
     let album = await Album.findOne({ discogsId });
     if (!album) {
-      // Discogs only serves remote images; keep a local copy so the cover
-      // survives a changed URL and can go into the CSV backup.
-      const localCover = await downloadCoverToLocal(cover_image || thumb, 'Discogs cover');
-      album = new Album({
-        discogsId,
-        title,
-        artist: stripArtistSuffixes(artist),
-        year,
-        thumb: localCover || thumb,
-        cover_image: localCover || cover_image,
-        genres: genres || [],
-        styles: styles || [],
-        tracklist: tracklist || [],
-        labels: labels || []
-      });
-      await album.save();
+      // A new album's metadata comes from Discogs itself, not the request body: the body
+      // is only trusted for which release and format to add (A-2 — the shared Album record
+      // is otherwise first-writer-wins from whatever a client claims it to be).
+      const found = discogsId ? await fetchByReleaseId(discogsId) : null;
+      if (found) {
+        album = await upsertAlbumFromDiscogs(found);
+      } else {
+        // Discogs lookup failed (rate limit, network, unknown id); fall back to what the
+        // client sent rather than block the add, same as a missing cover never blocking it.
+        const localCover = await downloadCoverToLocal(cover_image || thumb, 'Discogs cover');
+        album = new Album({
+          discogsId,
+          title,
+          artist: stripArtistSuffixes(artist),
+          year,
+          thumb: localCover || thumb,
+          cover_image: localCover || cover_image,
+          genres: genres || [],
+          styles: styles || [],
+          tracklist: tracklist || [],
+          labels: labels || []
+        });
+        await album.save();
+      }
     } else if (album.cover_image && /^https?:\/\//i.test(album.cover_image)) {
       // Albums added before covers were copied locally still point at Discogs.
       // Copy them once, on the next add, instead of on every read.
@@ -709,6 +726,15 @@ export async function restoreFormatVerificationAlert(req: Request, res: Response
 
 // ===== Album Rematch =====
 
+/**
+ * Point one collection item at another Discogs release the user picked. Only this item changes: the target
+ * album is found or created (never overwritten, since other records and users share album entries). A
+ * format sent with the request replaces the item's; the price, the format check and local album edits are
+ * reset, and the stored Discogs instance id is cleared when the release changes, or the next check would
+ * offer to undo the rematch. A custom cover is deleted only once the item is saved.
+ * Replies 404 when the item or release is not found, and 409, with nothing changed, when the user has
+ * another item on that release in the same format.
+ */
 export async function rematchAlbum(req: Request, res: Response) {
   try {
     if (!req.user) {
@@ -737,16 +763,25 @@ export async function rematchAlbum(req: Request, res: Response) {
 
     const releaseData = await discogsRequest<DiscogsReleaseResponse>(`/releases/${newDiscogsId}`);
 
-    // Update the album with new Discogs data
-    const album = item.album as any;
-    const mapped = mapReleaseToAlbumUpdate(releaseData, album);
-    const localCover = await downloadCoverToLocal(mapped.cover_image || mapped.thumb, 'Discogs cover');
-    album.discogsId = newDiscogsId;
-    Object.assign(album, {
-      ...mapped,
-      cover_image: localCover || mapped.cover_image,
-      thumb: localCover || mapped.thumb
+    const current = item.album as unknown as IAlbum;
+    const releaseChanged = current.discogsId !== newDiscogsId;
+    // Only the artist falls back to the old album: its cover, year and genres belong to the old pressing.
+    const mapped = mapReleaseToAlbumUpdate(releaseData, {
+      artist: current.artist, year: '', cover_image: '', thumb: '', genres: [], styles: []
     });
+    const album = await upsertAlbumFromDiscogs({ discogsId: newDiscogsId, ...mapped });
+    const albumId = album._id as mongoose.Types.ObjectId;
+
+    const duplicate = await CollectionItem.exists({
+      user: req.user._id,
+      album: albumId,
+      'format.name': format?.name || item.format.name,
+      _id: { $ne: item._id }
+    });
+    if (duplicate) {
+      res.status(409).json({ message: 'This album already exists in your collection' });
+      return;
+    }
 
     if (format?.name) {
       item.format = {
@@ -756,14 +791,22 @@ export async function rematchAlbum(req: Request, res: Response) {
       };
     }
 
-    item.formatVerification = null;
     item.priceCache = buildPriceCache(await getMarketplaceStats(newDiscogsId));
 
     // Rematching replaces the edition, so edits made to the old one no longer apply.
-    await clearAlbumOverrides(item, album.cover_image);
+    const customCover = item.albumOverrides?.cover_image;
+    item.albumOverrides = null;
+    item.locallyModified = false;
+    item.formatVerification = null;
+    if (releaseChanged) item.discogsInstanceId = undefined;
+    item.album = albumId;
 
-    await album.save();
     await item.save();
+
+    // Only after the save, so a failed rematch keeps the cover. A cover an album entry uses is not this item's.
+    if (customCover && customCover !== current.cover_image && customCover !== album.cover_image) {
+      await removeStoredCover(customCover);
+    }
 
     // Return the updated item
     const updatedItem = await CollectionItem.findById(itemId).populate('album');
@@ -776,11 +819,6 @@ export async function rematchAlbum(req: Request, res: Response) {
     }
     if (error.response?.status === 429) {
       res.status(429).json({ message: 'Too many requests! Please wait about 30 seconds before trying again.' });
-      return;
-    }
-    // MongoDB duplicate key error - album already exists in collection
-    if (error.code === 11000) {
-      res.status(409).json({ message: 'This album already exists in your collection' });
       return;
     }
     res.status(500).json({ message: 'Internal server error' });
@@ -799,6 +837,7 @@ const REFRESHABLE_ALBUM_FIELDS = ['title', 'artist', 'year', 'cover_image', 'thu
  * added date, price, and the format itself. A tracklist or labels the release no longer lists are kept.
  * Replies with the updated item and `changed`, the names of the fields that differed (empty = up to date).
  * The album is shared with every user who owns that release, so they see the update too.
+ * The release also leaves the "updated on Discogs" list of the user's last Discogs check.
  */
 export async function refreshItemFromDiscogs(req: Request, res: Response) {
   try {
@@ -855,6 +894,7 @@ export async function refreshItemFromDiscogs(req: Request, res: Response) {
 
     if (changed.length > 0) await album.save();
     if (formatChanged || overridesCleared) await item.save();
+    await dropUpdatedRelease(req.user._id, album.discogsId);
 
     const updatedItem = await CollectionItem.findById(itemId).populate('album');
     res.status(200).json({
@@ -1013,10 +1053,11 @@ function manualCoverPath(file: Express.Multer.File | undefined): string {
 const SPOTIFY_COVER_CDN = /^https:\/\/i\.scdn\.co\//i;
 
 /**
- * Cover of a new manual album: an uploaded file wins; otherwise a cover
- * localized by the Spotify import endpoint is reused. A Spotify CDN URL is
- * accepted only so a failed localization can be retried here, never an
- * arbitrary client-provided URL.
+ * Cover of a new manual album: an uploaded file wins; otherwise a Spotify CDN URL
+ * from the import prefill is downloaded fresh. A `/uploads/covers/...` path is never
+ * trusted from the client here (A-7): the Spotify importer used to localize the cover
+ * up front and have the client send that path back, which let anyone claim and later
+ * delete a cover file they never uploaded, by referencing its path on their own album.
  */
 async function resolveNewManualCover(
   req: Request,
@@ -1026,7 +1067,6 @@ async function resolveNewManualCover(
   if (file) return manualCoverPath(file);
 
   const value = trimmedString(body.coverImage);
-  if (value.startsWith('/uploads/covers/')) return value;
   if (SPOTIFY_COVER_CDN.test(value)) {
     return downloadCoverToLocal(value, 'Spotify cover');
   }
@@ -1118,6 +1158,7 @@ export async function addManualAlbum(req: Request, res: Response) {
     // Create manual album
     const album = new Album({
       isManual: true,
+      user: req.user._id,
       title,
       artist,
       year: trimmedString(body.year),
@@ -1179,6 +1220,12 @@ export async function updateManualAlbum(req: Request, res: Response) {
     const album = item.album;
     if (!album || !album.isManual) {
       res.status(400).json({ message: 'Only manually added albums can be edited' });
+      return;
+    }
+    // A manual album from before it carried an owner may still be shared with another
+    // user's collection item (matched by title+artist); don't let an edit here reach it.
+    if (album.user && !album.user.equals(req.user._id)) {
+      res.status(404).json({ message: 'Item not found in your collection' });
       return;
     }
 

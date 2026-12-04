@@ -37,6 +37,35 @@ export interface IDiscogsReportMerged {
     match: 'instance' | 'guess';
 }
 
+/**
+ * Something the check relates for the user to look at, without offering to change anything.
+ * `item` is "only in Musivault"; `release` is the Discogs release it seems to belong with.
+ * - `possibleMove`: `release` is new, looks like `item` and has another year.
+ * - `possibleDuplicate`: `other`, a look-alike or the holder of `item`'s Discogs entry, already has
+ *   `release`, and Discogs has one copy of it.
+ * - `sharedRelease`: `item`'s Discogs entry is now on `release`, which `other` has, and Discogs has two
+ *   or more copies: both are real.
+ */
+export interface IDiscogsReportFlag {
+    kind: 'possibleMove' | 'possibleDuplicate' | 'sharedRelease';
+    item: IDiscogsReportItem;
+    release: IDiscogsReportRelease;
+    other?: IDiscogsReportItem;
+}
+
+/** The album fields the check compares with the Discogs collection list, in the order they are reported. */
+export const DISCOGS_UPDATED_FIELDS = ['title', 'artist', 'year', 'genres', 'styles', 'labels'] as const;
+
+export type DiscogsUpdatedField = typeof DISCOGS_UPDATED_FIELDS[number];
+
+/** A matched record whose release details on Discogs differ from the album saved in Musivault. */
+export interface IDiscogsReportUpdated {
+    item: IDiscogsReportItem;
+    fields: DiscogsUpdatedField[];
+    /** The user edited this record's album data, which refreshing it discards. */
+    locallyModified: boolean;
+}
+
 /** A record the last apply could not add or relink. */
 export interface IDiscogsApplyFailure {
     kind: 'add' | 'relink';
@@ -94,6 +123,10 @@ export interface IDiscogsSyncReport extends Document {
     newOnDiscogs: IDiscogsReportRelease[];
     merged: IDiscogsReportMerged[];
     onlyInMusivault: IDiscogsReportItem[];
+    /** Absent on reports saved before flags existed. */
+    flags?: IDiscogsReportFlag[];
+    /** Absent on reports saved before this was compared. */
+    updated?: IDiscogsReportUpdated[];
     /** Absent until the user applies something. */
     apply?: IDiscogsApply;
 }
@@ -124,6 +157,19 @@ const mergedSchema = new Schema<IDiscogsReportMerged>({
     item: { type: itemSchema, required: true },
     release: { type: releaseSchema, required: true },
     match: { type: String, enum: ['instance', 'guess'], default: 'guess' }
+}, { _id: false });
+
+const flagSchema = new Schema<IDiscogsReportFlag>({
+    kind: { type: String, enum: ['possibleMove', 'possibleDuplicate', 'sharedRelease'], required: true },
+    item: { type: itemSchema, required: true },
+    release: { type: releaseSchema, required: true },
+    other: { type: itemSchema }
+}, { _id: false });
+
+const updatedSchema = new Schema<IDiscogsReportUpdated>({
+    item: { type: itemSchema, required: true },
+    fields: { type: [{ type: String, enum: DISCOGS_UPDATED_FIELDS }], default: [] },
+    locallyModified: { type: Boolean, default: false }
 }, { _id: false });
 
 const applyFailureSchema = new Schema<IDiscogsApplyFailure>({
@@ -177,6 +223,8 @@ const discogsSyncReportSchema = new Schema<IDiscogsSyncReport>({
     newOnDiscogs: { type: [releaseSchema], default: [] },
     merged: { type: [mergedSchema], default: [] },
     onlyInMusivault: { type: [itemSchema], default: [] },
+    flags: { type: [flagSchema], default: [] },
+    updated: { type: [updatedSchema], default: [] },
     apply: { type: applySchema }
 });
 

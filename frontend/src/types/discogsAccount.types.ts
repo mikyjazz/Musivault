@@ -40,6 +40,22 @@ export interface DiscogsReportMerged {
     match: 'instance' | 'guess';
 }
 
+/** Rows the check relates for the user to look at; see the backend's `IDiscogsReportFlag`. */
+export interface DiscogsReportFlag {
+    kind: 'possibleMove' | 'possibleDuplicate' | 'sharedRelease';
+    item: DiscogsReportItem;
+    release: DiscogsReportRelease;
+    other?: DiscogsReportItem;
+}
+
+/** A matched record whose release details changed on Discogs; see the backend's `IDiscogsReportUpdated`. */
+export interface DiscogsReportUpdated {
+    item: DiscogsReportItem;
+    fields: ('title' | 'artist' | 'year' | 'genres' | 'styles' | 'labels')[];
+    /** Refreshing discards the user's local edits of this record. */
+    locallyModified: boolean;
+}
+
 export interface DiscogsApplyFailure {
     kind: 'add' | 'relink';
     artist: string;
@@ -95,12 +111,18 @@ export interface DiscogsSyncReport {
     newOnDiscogs: DiscogsReportRelease[];
     merged: DiscogsReportMerged[];
     onlyInMusivault: DiscogsReportItem[];
+    /** Absent on reports saved before flags existed. */
+    flags?: DiscogsReportFlag[];
+    /** Absent on reports saved before this was compared. */
+    updated?: DiscogsReportUpdated[];
     apply?: DiscogsApply;
 }
 
 /** What the last check left to act on. Date differences and "only in Musivault" don't count. */
 export interface DiscogsPendingSummary {
     finishedAt: string;
+    /** New records, without those a possible move is flagged for. */
     newOnDiscogs: number;
     merged: number;
+    flagged: number;
 }

@@ -8,14 +8,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Show the artist under the title on the master versions page
+- Add a "Refresh all" button to the "Updated on Discogs" list of the Discogs check, which refreshes the listed records one after another and stops if Discogs stops answering
+- List records whose title, artist, year, genres, styles or labels changed on Discogs in the Discogs check, with a "Refresh" button for each; covers and tracklists are not compared
+- Show the commit and its date in the footer of development, nightly and other pre-release builds, for example `v1.16.2 (dev · 0e338c2 · 2026-11-28)`; in local development they come from Git, update on reload without a backend restart, and uncommitted changes are marked `+changes`
 - Show a "By genre" breakdown on the Stats page, between "By format" and "By style"
 - Add and edit users from the Administration page: an "Add user" dialog (username, email, password, administrator) and an edit dialog for the username, email, password and role of an existing user
 - Record security events as structured `audit` lines in the server log, with the client address: logins and signups (a failed login says whether the user exists, never what was typed), throttled login attempts, user creates, edits (which fields changed, not their values, and a role change as `user->admin` or `admin->user`) and deletes, non-administrators calling admin routes, and manual task runs
 
+### Changed
+- Show the commit date instead of the build date in Settings → About; `/api/version` now returns `commitDate` (was `buildDate`), `dirty`, and `null` for an unknown commit or date
+- Run on Node 24 (the active LTS, Node 20 has reached end of life): `.nvmrc`, `engines`, both Dockerfiles and the CI workflow
+- In production with no `CORS_ORIGINS` set, accept only same-origin requests instead of any origin; the standard deployment is same-origin regardless and is unaffected, a deployment that puts the frontend and the API on different origins with nothing unifying them now needs to set `CORS_ORIGINS` explicitly
+
 ### Fixed
+- Changing your password now signs out every other session instead of leaving a token valid for the rest of its 15 days
+- Stop a manual album's cover from being set to any already-stored file's path a client supplies directly, which could later be deleted by clearing or replacing it; the Spotify import preview no longer pre-downloads its cover for the same reason
+- Reject a non-integer `discogsId` when adding an album instead of letting it reach the database query
+- Validate every Discogs id parameter (release, artist, label, master, and a discogsId-type reference lookup) as a positive integer before it reaches `api.discogs.com`
+- Run the same bcrypt work for a login attempt on an unknown account as on a known one, and reject a non-string identifier or password, instead of a 500 or a timing difference telling an attacker which accounts exist
+- Stop echoing the new account's own password hash back in the signup response, and check the username for a conflict too, not just the email
+- Enforce unique usernames at the database level, renaming an existing duplicate first if one is found
+- Keep a " - " in the master title on the versions page instead of cutting it at the first one
+- Split search result titles at the first " - " so an album title containing one is no longer shown as part of the artist
+- Show "Unknown" for a missing commit or date instead of the time the backend started, give pull request and manual image builds a commit date, and drop the channel badge when the image tag is pinned to a release such as `1.16.2`
 - Validate and protect the admin user routes: creating a user no longer always makes an administrator and checks the username, email and a 6-character password; editing checks the same and refuses a username or email another user has; you cannot delete your own account, and the last administrator cannot be demoted; reading a user no longer returns the password hash or the encrypted Discogs token
 - Lint the backend with ESLint, with `npm run lint` and a lint step in the CI workflow. `no-explicit-any` is reported as a warning for now (45 existing uses)
 - Add root npm scripts `lint`, `test`, `build`, `check` (all of them, as CI runs them) and `install:all`
+- Report a copy Discogs moved to another release as merged even when another copy of the old release is still in your Discogs collection, so the moved copy is no longer shown as new and the missing one is
+- Forget the stored Discogs instance id when an album is rematched to another release, so the next Discogs check does not offer to undo the rematch
+- Make merged rows in the Discogs check opt-in: they start unticked and "Apply all" leaves them out, because a merge can combine different editions
+- Save the link between a record and its Discogs collection entry during the check (only when one record and one Discogs entry have the release), so a later merge is recognised even when it changes the year; applying uses the same rule instead of linking the earliest of several copies
+- Flag records the Discogs check can relate but not match, as a possible move, a possible duplicate or a shared release, with links to both releases; nothing is changed, the new release of a possible move is added only when ticked by hand, and flags count in the "changes waiting" notice
+- Rematch only the chosen record instead of rewriting the shared album entry: other records (yours or another user's) keep their release, rematching to a release Musivault already knows no longer fails with "already in your collection", and a custom cover is deleted only after the rematch is saved
+- Let a new release that a merged record is still on be ticked only together with that merge, so it is no longer ticked by default and then skipped as already in your collection; the "Merged on Discogs" text no longer says the old release is gone from your collection
 - Add `CONTRIBUTING.md` (branches, `develop` as the pull request base, commits, `npm run check`, changelog, translations) and point the README and the pull request template to it
 - Add Dependabot with a single monthly pull request against `develop` for the npm packages (root, frontend, backend), the GitHub Actions and both Dockerfiles
 - Resolve the backend ESLint errors (unused imports, parameters and catch bindings, one `let` that is never reassigned) so `npm run lint` passes
@@ -33,6 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fetch upcoming releases with one MusicBrainz search per wanted style, so the refresh no longer fails past MusicBrainz's 500-result limit
 - Space the Portfolio Evolution chart by time instead of by position, so quiet and busy periods no longer look alike
 - Rebuild the collection value history after a Discogs apply that only adds or relinks records, so the Portfolio Evolution chart no longer stays hidden behind a single point
+- Update the backend, frontend and root dependencies with `npm audit fix` (lockfiles only, no version range changed): `npm audit` goes from 24 findings to none in the backend, from 23 to one moderate in the frontend (`i18next` needs a major bump) and from 5 to none at the root
+- Add tests that run the real Express, multer and express-rate-limit stack over HTTP: cover and CSV uploads (type, size, field name, memory against disk) and the login rate limit (the 101st attempt, shared by login and signup, never applied to `/verify` or `/config`)
+- Keep the Discogs key and secret out of the logs when a Discogs request fails: axios 1.21 puts the raw request, with the credentials in its URL, on the error, and the logger printed it. Axios errors are now logged as status, method, a URL with credentials redacted and a short response body
+- Store an uploaded cover under the extension for its validated image type, not the uploaded file's own name, so it is served back with the content type that was checked
+- Refuse to download a cover from a URL that resolves to a loopback, link-local or private address, and stop following redirects when fetching one
+- Look a new album up on Discogs before creating the shared record for it, instead of creating it straight from the add request, so one user's add can no longer set its title, tracklist or cover for everyone who later owns that release
+- Give a manually added album an owner: matching and editing one by title and artist is now scoped to the user who added it, instead of across every user with a same-titled manual album. A migration splits an existing manual album still shared this way, keeping the earliest owner on the original
+- Clear the local password when a local account is linked to an OIDC identity by email, so it can no longer be logged into with a password set before the link
 
 ---
 
