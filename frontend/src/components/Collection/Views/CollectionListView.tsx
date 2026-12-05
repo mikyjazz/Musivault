@@ -4,6 +4,7 @@ import type { CollectionItem } from '../../../types/collection.types';
 import type { CustomFieldDefinition } from '../../../types/customFields.types';
 import {
     BASE_TABLE_COLUMNS,
+    CUSTOM_COLUMN_MAX_WIDTH_REM,
     DEFAULT_LIST_COLUMNS,
     customFieldIdFromColumn,
     normalizeListColumns,
@@ -14,10 +15,9 @@ import { useCurrency } from '../../../hooks/useCurrency';
 import { renderCollectionCell } from './CollectionCell';
 
 /**
- * The list had its own proportions before the columns became configurable;
- * keep them for the fields it showed, and use the shared widths for the rest.
- * The album has no fixed width: it takes the space left by the other columns,
- * exactly as it did before, so a wide window does not stretch every column.
+ * The list keeps its original proportions for the columns it always showed.
+ * Optional columns get fixed widths wide enough for localized headers; the album
+ * stays flexible so it absorbs extra space instead of stretching every column.
  */
 const LIST_BASE_WIDTH_REM: Partial<Record<TableColumnKey, number>> = {
     cover: 4,
@@ -25,6 +25,12 @@ const LIST_BASE_WIDTH_REM: Partial<Record<TableColumnKey, number>> = {
     format: 14,
     year: 5,
     price: 7,
+    label: 10,
+    catalogNumber: 12,
+    genres: 9,
+    addedAt: 8,
+    mediaCondition: 12,
+    sleeveCondition: 12,
 };
 
 interface CollectionListViewProps {
@@ -59,10 +65,22 @@ const CollectionListView: React.FC<CollectionListViewProps> = ({
             ? normalizeListColumns(columns, customFields)
             : DEFAULT_LIST_COLUMNS;
     const customFieldNames = new Map(customFields.map((field) => [field._id, field.name]));
-    const columnWidthRem = (key: TableColumnKey) =>
-        LIST_BASE_WIDTH_REM[key] ?? tableColumnWidthRem(key, customFields);
-    // The album is the flexible column, so it is left without a width and only
-    // contributes its minimum to the table's own minimum.
+    const columnWidthRem = (key: TableColumnKey) => {
+        const base = LIST_BASE_WIDTH_REM[key];
+        if (base) return base;
+
+        const configured = tableColumnWidthRem(key, customFields);
+        const customFieldId = customFieldIdFromColumn(key);
+        if (!customFieldId) return configured;
+
+        // Unlike the table, only the album grows with the window here, so a
+        // custom column must be wide enough for its own header from the start.
+        const name = customFieldNames.get(customFieldId) ?? '';
+        const headerWidthRem = name.length * 0.55 + 2;
+        return Math.min(CUSTOM_COLUMN_MAX_WIDTH_REM, Math.max(configured, headerWidthRem));
+    };
+    // The album is the flexible column: it takes the space left by the others,
+    // so a wide window does not stretch every column proportionally.
     const tableMinWidthRem = visibleColumns.reduce(
         (sum, key) => sum + (key === 'album' ? 0 : columnWidthRem(key)),
         columnWidthRem('album')
@@ -81,9 +99,10 @@ const CollectionListView: React.FC<CollectionListViewProps> = ({
             );
         }
 
+        const label = t(baseColumn?.labelKey ?? '');
         return (
-            <th key={key} className={key === 'price' ? 'text-right' : undefined}>
-                {t(baseColumn?.labelKey ?? '')}
+            <th key={key} className={key === 'price' ? 'text-right' : undefined} title={label}>
+                <span className="block truncate">{label}</span>
             </th>
         );
     };
