@@ -20,7 +20,8 @@ import { renderCollectionCell } from './CollectionCell';
  * stays flexible so it absorbs extra space instead of stretching every column.
  */
 const LIST_BASE_WIDTH_REM: Partial<Record<TableColumnKey, number>> = {
-    cover: 4,
+    // Wide enough for the "Copertina" header and the 3rem thumbnail.
+    cover: 6,
     album: 14,
     format: 14,
     year: 5,
