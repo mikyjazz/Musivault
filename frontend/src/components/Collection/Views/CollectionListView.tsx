@@ -21,7 +21,7 @@ import { renderCollectionCell } from './CollectionCell';
  */
 const LIST_BASE_WIDTH_REM: Partial<Record<TableColumnKey, number>> = {
     // Wide enough for the "Copertina" header and the 3rem thumbnail.
-    cover: 6,
+    cover: 8,
     album: 14,
     format: 14,
     year: 5,
