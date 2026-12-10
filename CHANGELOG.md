@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Add a `docs/` folder with a configuration reference for every environment variable, an architecture overview, a user guide and a developer guide, and ask pull requests to keep them up to date
+- Show on the Wantlist which wanted records are already in your collection, with the condition of each copy and a link to it, and which have another pressing of the same album in it (matched by artist and title, so it is a guess); wanted records are never removed for being owned, since a better copy may still be wanted, and "Hide records I own" leaves the owned ones out
+- Sort the wantlist by artist, title, year, format, label, date added or lowest price, in either direction, remembered for the browser session like the collection's sort, and filter it by format, by wants with copies for sale and by wants kept only in Musivault
+- Add a "Check prices" button to the Wantlist page: it asks Discogs, in the background and about once a second per record, how many copies are for sale and the lowest asking price (without shipping, in your currency when Discogs offers it), and shows them on each record with the date of the check; it works without a connected Discogs account
+- Add an "Add to wantlist" button to the release page: the want is kept only in Musivault, marked "Musivault only" and removable, and becomes the Discogs one when the next check finds it on your Discogs wantlist
+- Add a Wantlist menu item on desktop and a Collection / Wantlist switch at the top of both pages on phones, whose bottom bar has no room for a sixth entry; Collection stays the default page
+- Add a Wantlist page with search (artist, title, label, catalogue number, year, format, genre, style), sorting, and a "Copies for sale" and an "All pressings" link on each record that open the Discogs marketplace, cheapest first
+- Check your Discogs wantlist with "Check now" in Settings, together with the collection (a few more Discogs calls): the report lists wants that are new on Discogs (ticked) and wants Discogs no longer lists (unticked, only ones copied from Discogs), and counts the ones kept only in Musivault; Apply copies or removes the ticked rows without calling Discogs again, the weekly check and the navbar badge include them, and wants already here are refreshed and, if kept only in Musivault, linked to Discogs. If the wantlist can't be read, the collection result is kept. This replaces the "Update from Discogs" button on the Wantlist page
 - Show the artist under the title on the master versions page
 - Add a "Refresh all" button to the "Updated on Discogs" list of the Discogs check, which refreshes the listed records one after another and stops if Discogs stops answering
 - List records whose title, artist, year, genres, styles or labels changed on Discogs in the Discogs check, with a "Refresh" button for each; covers and tracklists are not compared
@@ -21,8 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Show the commit date instead of the build date in Settings → About; `/api/version` now returns `commitDate` (was `buildDate`), `dirty`, and `null` for an unknown commit or date
 - Run on Node 24 (the active LTS, Node 20 has reached end of life): `.nvmrc`, `engines`, both Dockerfiles and the CI workflow
 - In production with no `CORS_ORIGINS` set, accept only same-origin requests instead of any origin; the standard deployment is same-origin regardless and is unaffected, a deployment that puts the frontend and the API on different origins with nothing unifying them now needs to set `CORS_ORIGINS` explicitly
+- Pin the GitHub Actions to commit hashes, bump the ones in the Docker publish workflow, and give Dependabot a 7-day cooldown
+- Stop publishing a `sha-<commit>` image tag on every merge (each one stayed in the registry forever); the commit is in the image's `commit` and `org.opencontainers.image.revision` labels
+- Skip the Docker build on docs-only pull requests and cancel a superseded pull request build; the `develop` image tag is unchanged (it comes from the branch name)
+- Remove npm from the backend image (the app starts with `node`) and add a health check to the frontend image
+- Remove the unused `express-validator`, `@types/bcryptjs` and `@types/uuid` from the backend, and the unused `stopTaskScheduler` and `getRunningTaskState`
+- Apply the OS security updates (`apk upgrade`) when building the backend and frontend images
+- Update `i18next` to 27 and `react-i18next` to 18 (the old `i18next` has a prototype-pollution advisory), and fix the `cross-spawn` advisory in both lockfiles
 
 ### Fixed
+- Fix login and every other POST failing with `Not allowed by CORS` in production without `CORS_ORIGINS`: browsers send `Origin` on same-origin POSTs, so a request whose `Origin` names the host it was sent to is now accepted (other origins still need `CORS_ORIGINS`); document `CORS_ORIGINS` in the README, `.env.example` and `docker-compose.yml`, and correct `FRONTEND_URL`, which is only used for SSO redirects
 - Changing your password now signs out every other session instead of leaving a token valid for the rest of its 15 days
 - Stop a manual album's cover from being set to any already-stored file's path a client supplies directly, which could later be deleted by clearing or replacing it; the Spotify import preview no longer pre-downloads its cover for the same reason
 - Reject a non-integer `discogsId` when adding an album instead of letting it reach the database query
@@ -30,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Run the same bcrypt work for a login attempt on an unknown account as on a known one, and reject a non-string identifier or password, instead of a 500 or a timing difference telling an attacker which accounts exist
 - Stop echoing the new account's own password hash back in the signup response, and check the username for a conflict too, not just the email
 - Enforce unique usernames at the database level, renaming an existing duplicate first if one is found
+- Reject an encrypted Discogs token whose AES-GCM authentication tag is not the full 16 bytes
 - Keep a " - " in the master title on the versions page instead of cutting it at the first one
 - Split search result titles at the first " - " so an album title containing one is no longer shown as part of the artist
 - Show "Unknown" for a missing commit or date instead of the time the backend started, give pull request and manual image builds a commit date, and drop the channel badge when the image tag is pinned to a release such as `1.16.2`
